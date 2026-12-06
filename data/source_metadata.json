@@ -1,0 +1,22 @@
+{
+  "source": "OpenFlights",
+  "documentation": "https://openflights.org/data.php",
+  "source_commit": "ce6e3d3b3443bff5e88d8024f91e459051f5c758",
+  "downloaded_at_utc": "2026-12-03T03:54:54.998081+00:00",
+  "files": {
+    "airports.dat": {
+      "url": "https://raw.githubusercontent.com/jpatokal/openflights/ce6e3d3b3443bff5e88d8024f91e459051f5c758/data/airports.dat",
+      "bytes": 1127225,
+      "records": 7698,
+      "columns": 14,
+      "sha256": "9387cdb38df5bd664da823f8ccb69fdd9b33a1888f5b7cca09c34a3cd9ff59f9"
+    },
+    "routes.dat": {
+      "url": "https://raw.githubusercontent.com/jpatokal/openflights/ce6e3d3b3443bff5e88d8024f91e459051f5c758/data/routes.dat",
+      "bytes": 2377148,
+      "records": 67663,
+      "columns": 9,
+      "sha256": "bd373706238134f619c624c606dccc74c05c2582a977c489c81de501735f2390"
+    }
+  }
+}
