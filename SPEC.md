@@ -1,246 +1,367 @@
-# Airport Connection Explorer — System Contract
+# Airport Connection Explorer - System Contract
 
-## 1. Purpose and scope
+This specification follows the four required parts of the revised SI 507 Final
+Deliverables document. It describes the submitted implementation and its limits.
 
-Given local OpenFlights airport and route snapshots, the CLI and Streamlit app
-support searching airport metadata, listing direct destinations, and finding
-one route with the fewest flight legs. The Streamlit app also provides a fourth
-interaction: randomly exploring up to ten routes with an exact requested leg
-count. Both interfaces use the same service. The application uses the full shipped
-snapshot, rather than a country-restricted subset.
+## 1. What the system claims to do
 
-A flight leg is one directed edge between two distinct airports. A returned route
-with `L` legs has `max(L - 1, 0)` transfers. These are historical dataset
-connections, not an itinerary with guaranteed booking or feasible layovers.
+### 1.1 Purpose, inputs, and outputs
 
-## 2. Source data and access
+Airport Connection Explorer uses local OpenFlights snapshots to search airport
+metadata, list direct destinations, find a route with the fewest flight legs,
+and explore routes with an exact requested number of legs. The first three query
+modes are available in both the CLI and Streamlit app; exact-leg exploration is
+the fourth Streamlit tab.
 
-Source: [OpenFlights data documentation](https://openflights.org/data.php), public
-UTF-8 comma-separated files without headers. The `.dat` extension does not change
-the CSV format. `download_data.py` pins repository revision
-`ce6e3d3b3443bff5e88d8024f91e459051f5c758`, validates record widths, and saves
-response bytes unchanged. The files were downloaded December 2, 2026 (New York)
-and copied unchanged into this standalone project December 3. Provenance records
-download URLs, UTC timestamp, byte counts, row counts and SHA-256 values.
+A flight leg is one directed connection between two distinct airports. A route
+with `L` legs has `max(L - 1, 0)` transfers.
 
-| Source | Raw records | Fields used (zero-based positions) |
+System inputs are:
+
+- A local directory containing `airports.dat` and `routes.dat`, with the formats
+  and cleaning rules in Section 2. The default is the project's `data/` directory.
+- Airport search text and an optional country filter.
+- Exact airport IDs or IATA/ICAO codes for CLI and service queries; the web app
+  stores selected airport IDs.
+- A positive integer leg count for the web sampler. The core sampler also accepts
+  zero legs, an optional seed, and result/search limits.
+
+Query outputs and errors are:
+
+| Operation | Input | Output and guarantee |
+| --- | --- | --- |
+| `search_airports(query, country=None)` | Search text; optional country | A list of matching `Airport` objects. Matching is a case-insensitive substring search over ID, name, city, country, IATA, and ICAO. A trimmed blank query matches all airports. A country filter matches exactly, ignoring case. Results sort by casefolded country, city, name, then ID. |
+| `get_airport(identifier)` | An exact ID or code, with surrounding whitespace removed | One `Airport`. Positive numeric IDs normalize leading zeros and take precedence; codes ignore case. Unknown or ambiguous identifiers raise `ValueError`. Use a numeric ID to disambiguate codes. |
+| `direct_destinations(identifier)` | A resolvable airport | All unique outgoing neighbors as `Airport` objects, in the search sort order. Returns an empty list when there are none. No reverse connection is implied. |
+| `find_route(source, destination)` | Resolvable endpoints | An endpoint-inclusive list of `Airport` objects using the fewest directed legs, or `None` if disconnected. Unknown or ambiguous endpoints raise `ValueError`. Identical known endpoints return one airport, representing zero legs. |
+| `FlightNetwork.shortest_path(start, destination)` | Exact known graph labels | The corresponding endpoint-inclusive ID list, `None` if disconnected, or `ValueError` for unknown endpoints. Any equally short route satisfies the contract. |
+| `FlightNetwork.sample_routes(legs, limit=10, seed=None, ...)` | An exact nonnegative leg count and a positive result limit | A `RouteSearchResult` containing distinct ID sequences, each with exactly `legs + 1` different airports, plus search-completion information. |
+| `AirportExplorer.sample_routes(...)` | The same sampling controls | An `AirportRouteSample` with the same sequences and status, joined to `Airport` metadata. |
+
+Every adjacent pair in a returned route must be an existing directed edge.
+Queries do not modify the graph. Shortest-path results are deterministic for the
+stored neighbor order; any minimum-length tie is valid.
+
+Noninteractive CLI queries exit with code 0 for valid requests, including empty
+results, and code 2 for airport-input or data-loading errors. The interactive menu
+prints ordinary airport-input errors and continues accepting requests. The web
+app displays loading errors and stops that run.
+
+### 1.2 Objects and presentation
+
+`Airport` is a frozen metadata dataclass. The loader, rather than the dataclass
+constructor, enforces production ID/name rules and normalizes missing fields.
+
+`FlightNetwork` copies its input mapping, merges duplicate neighbors, and sorts
+keys and neighbors lexicographically. Its public adjacency view is a read-only
+mapping of tuples. Destination-only and isolated vertices have entries. The
+low-level graph accepts string labels for algorithm fixtures; the production
+loader supplies normalized source IDs and removes source self-loops.
+
+`AirportExplorer` combines the catalog, graph, and cleaning report and builds an
+exact code-to-ID index. Its constructor checks that catalog and graph key sets
+match. The public catalog view is read-only. External changes to the graph's
+constructor inputs or returned route lists do not change the stored graph.
+
+The web app displays at most 100 airport-search matches or selector candidates.
+It asks for a narrower search when more match. Direct destinations and route
+stops are displayed in full. Selection uses IDs so duplicate names or missing
+codes do not conflate records.
+
+The exact-leg table has one nonwrapping row per route, dynamic
+departure/transfer/arrival columns, and horizontal scrolling. Source text is
+HTML-escaped. Hover text contains `Airport.label`: the preferred available code,
+name, available city/country, and ID. It is a readable airport label, not every
+field in the record; coordinates and the secondary code are not in the tooltip.
+
+### 1.3 Exact-leg sampling contract
+
+The fourth tab accepts integer `k` from 1 through `max(V - 1, 1)`, where `V`
+is the retained airport count. Each result has exactly `k` directed edges and
+`k + 1` distinct IDs. Routes can start and end anywhere and need not be shortest
+between their endpoints. Paths with the same endpoints but different
+intermediate airports are distinct.
+
+The core API permits `k = 0`, producing singleton-airport routes. `legs`,
+`limit`, and `max_expansions` must be actual integers, not booleans, with
+`legs >= 0`, `limit >= 1`, and `max_expansions >= 1`. The time limit must be
+a positive finite numeric timer value, not a boolean. An empty graph or
+`k > V - 1` is proven empty without enumeration.
+
+Starts and neighbor orders are shuffled using a query-local
+`random.Random(seed)`. This is randomized-order exploration, not uniform
+sampling over all possible routes. A seed fixes traversal choices; a deadline
+cutoff can still change how much of a long search completes on different runs.
+
+The result includes immutable route tuples, `examined_edges`, and `stop_reason`:
+
+- `limit_reached`: the requested number of routes was found, default 10.
+  No total number of eligible routes is claimed.
+- `exhausted`: every eligible branch was explored, or the vertex-count bound
+  proves emptiness. All eligible routes are included. If fewer than the requested
+  limit exist, they are all returned.
+- `search_budget` or `time_limit`: the search stopped early. Returned routes
+  are valid, but the result may be incomplete. Zero partial results do not prove
+  that no route exists.
+
+Defaults are 100,000 examined candidate edges and a two-second deadline checked
+during enumeration. The deadline is a responsiveness guard, not a strict
+end-to-end wall-time bound including loading, allocation, and rendering.
+
+Generation occurs only on button press. The web app stores the submitted leg
+count with its result, hides the result when the input differs, and does not
+resample on unrelated reruns. Exhausted and resource-limited outcomes have
+different messages.
+
+### 1.4 Scope and runtime limits
+
+The system describes historical connectivity. It does not guarantee current
+service, bookable flights, valid layovers, visas, shortest distance, lowest fare,
+or minimum travel time, and does not enumerate every optimal route.
+
+Ordinary queries use local files and require no external API, credentials, or
+network connection. Dependency installation and re-downloading data require
+internet access. Queries leave the source files unchanged.
+
+The CLI loads data on each process invocation. Streamlit caches the loaded
+catalog by resolved data-directory path and backend schema-version argument.
+The cache does not monitor file modification times. Restart the app or clear its
+cache after replacing files at the same path. Installation and launch commands
+are in [README.md](README.md).
+
+## 2. Data contract
+
+### 2.1 Sources, access, and provenance
+
+Source: [OpenFlights data documentation](https://openflights.org/data.php).
+The public files are UTF-8 CSV without headers, despite their `.dat` extension.
+
+`download_data.py` pins source revision
+`ce6e3d3b3443bff5e88d8024f91e459051f5c758`, checks record widths, and saves
+response bytes unchanged. The files were downloaded on December 2, 2026
+(America/New_York) and copied unchanged into this standalone project on December 3.
+
+`data/source_metadata.json` records URLs, revision, download timestamp, record
+counts, byte counts, and SHA-256 values. It supports validation; the application
+loader itself requires only the two `.dat` files. `.gitattributes` disables
+line-ending conversion for those raw files to preserve their checksums.
+
+| Source | Raw records | Fields used, with zero-based positions |
 | --- | ---: | --- |
-| `data/airports.dat` | 7,698 | ID 0; name 1; city 2; country 3; IATA 4; ICAO 5; latitude 6; longitude 7; type 12 |
-| `data/routes.dat` | 67,663 | source airport ID 3; destination airport ID 5; stops 7 |
+| `data/airports.dat` | 7,698 | Airport ID 0; name 1; city 2; country 3; IATA 4; ICAO 5; latitude 6; longitude 7; type 12 |
+| `data/routes.dat` | 67,663 | Source airport ID 3; destination airport ID 5; stops 7 |
 
-Airport metadata is joined to routes by numeric source ID. Route-file airport
-codes are not the join key: codes can be missing, reused or changed. Airline,
-equipment and codeshare fields do not change connectivity for this project.
-The route source ceased updating in June 2014; airport metadata can be newer.
-The resulting graph describes only the successfully joined records.
+Airport metadata and route connectivity are joined by source airport ID.
+Route-file airport codes are not used as join keys. Airline, equipment, and
+codeshare fields do not create additional connectivity edges.
 
-## 3. Data cleaning contract
+### 2.2 Format and completeness assumptions
 
-Source files are read once at startup. Cleaning affects in-memory records only.
+- Each file uses the documented headerless CSV schema: 14 airport fields and
+  9 route fields. Quoting is handled by Python's strict CSV reader; UTF-8 BOMs
+  are accepted.
+- The literal `\N` denotes missing data. Airport codes can be absent, reused,
+  or different from codes in the older route file.
+- IDs identify records within the supplied snapshots. A route is usable only
+  when both normalized IDs refer to retained airport records; missing references
+  are discarded rather than inferred from names or codes.
+- The project interprets the trimmed stops string `0` as one nonstop graph edge.
+  It does not infer schedules, frequencies, or airline availability.
+- Route-source updates stopped in June 2014. Airport metadata can be newer,
+  and coverage can be incomplete. Successful ID joins do not make the source
+  current or establish that an absent route never existed.
+- Airports without usable edges remain searchable. An isolated graph vertex can
+  reflect source coverage, rather than an airport without real-world service.
+
+### 2.3 Airport cleaning and transformation
 
 Airport records are checked in this order:
 
-1. Require exactly 14 CSV fields.
-2. Require type `airport`, after stripping whitespace.
-3. Require a positive ASCII-digit ID; strip surrounding whitespace and leading
-   zeros. Empty, all-zero, signed, decimal and missing IDs are rejected.
-4. Require a nonempty name after trimming and treating literal `\N` as missing.
-5. For duplicate normalized IDs, retain the first usable record.
+1. Require exactly 14 fields.
+2. Require type `airport` after stripping whitespace.
+3. Require a positive ASCII-digit ID. Strip surrounding whitespace and leading
+   zeros; reject empty, all-zero, signed, decimal, and missing IDs.
+4. Require a nonempty trimmed name, treating literal `\N` as missing.
+5. Keep the first usable record for a duplicate normalized ID.
 
-City and country may be empty. Empty/`\N` IATA and ICAO values become `None`.
-Other text is trimmed. Optional latitude and longitude must be finite numbers
-within `[-90, 90]` and `[-180, 180]`; invalid values become `None`, while the
-airport remains usable. All retained airports enter the graph, including those
-with no valid routes.
+Missing city/country become empty strings. Missing IATA/ICAO become `None`;
+other text is trimmed. Optional coordinates must be finite and within
+`[-90, 90]` for latitude and `[-180, 180]` for longitude. Invalid coordinates
+become `None` without discarding an otherwise usable airport.
+
+All retained airports become graph vertices, including those without valid
+incoming or outgoing routes.
+
+### 2.4 Route cleaning and transformation
 
 Route records are checked in this order:
 
-1. Require exactly 9 CSV fields.
-2. Require stops to equal the literal string `0` after trimming; values such as
-   `00`, `+0` and `0.0` are rejected along with positive or missing stop counts.
-3. Normalize both airport IDs by the airport ID rule.
-4. Require both IDs in the retained airport catalog.
-5. Reject self-loops, which do not represent a flight between distinct airports.
-6. Merge repeated directed `(source, destination)` pairs, including records for
-   different airlines. Do not add a reverse edge automatically.
+1. Require exactly 9 fields.
+2. Require stops to equal literal `0` after trimming. Reject `00`, `+0`,
+   `0.0`, and positive or missing stop counts.
+3. Normalize both IDs using the airport-ID rule.
+4. Require both IDs in the retained catalog.
+5. Reject self-loops because a production flight leg connects distinct airports.
+6. Merge duplicate directed `(source, destination)` pairs, including different
+   airlines' records. Do not create reverse edges automatically.
 
 Malformed-width records, including blank CSV records, are counted and skipped.
-Broken CSV quoting or invalid UTF-8 fails loading with a clear `ValueError`;
-missing source files raise `FileNotFoundError`. UTF-8 BOMs are accepted. Each
-skipped record receives its first applicable reason. Duplicate routes are counted
-separately from skipped routes. The accounting identities are:
+Broken CSV quoting or invalid UTF-8 raises a clear `ValueError`; missing files
+raise `FileNotFoundError`. Each skipped record receives its first applicable
+reason. Duplicate routes are counted separately from skipped records.
+
+### 2.5 Accounting and the shipped snapshot
+
+`LoadReport` supplies these accounting identities:
 
 ```text
 airport_rows = airports_loaded + airport_rows_skipped
 route_rows = route_rows_skipped + duplicate_routes + unique_routes
 ```
 
-Measured shipped snapshot: 7,698 retained airports; 36,906 directed unique
-connections; 904 skipped route records and 29,853 duplicate route records.
-Skipped route reasons: 423 invalid IDs, 469 unknown retained airport IDs,
-11 invalid/nonzero stop fields, and one self-loop. No airport records were skipped.
+The shipped snapshot retains 7,698 airports and 36,906 unique directed connections.
+No airport rows are skipped. Of 67,663 route rows, 904 are skipped and 29,853
+are merged as duplicates. The skipped records comprise 423 invalid IDs,
+469 unknown retained airport IDs, 11 invalid/nonzero stop fields, and one
+self-loop. These counts are snapshot-specific and are checked in the acceptance
+tests and [reports/data_profile.json](reports/data_profile.json).
 
-## 4. Objects and query contracts
+## 3. DS&A decision and expected complexity
 
-`Airport` is an immutable metadata record. `FlightNetwork` copies an adjacency
-mapping, deduplicates and sorts neighbors and keys lexicographically, and exposes
-read-only tuples and a read-only mapping. Destination-only vertices receive empty
-adjacency entries. The graph abstraction can accept arbitrary string labels for
-algorithm tests; the production loader supplies normalized source IDs and rejects
-self-loops. Query state is local to each call.
+### 3.1 Primary decision: BFS rather than first-found DFS
 
-`AirportExplorer` joins the read-only airport catalog with the network and builds
-an exact code-to-ID lookup. Its constructor rejects catalog/network ID mismatches.
+Chosen representation: a directed, unweighted adjacency list stored as a
+dictionary of neighbor tuples. For minimum-leg routing, the application chooses
+BFS using `collections.deque`, a discovered/predecessor map, and path
+reconstruction. First discovery occurs in layers of 0, 1, 2, ... legs, so it
+guarantees the fewest legs. Discovery tracking prevents repeated traversal
+through cycles.
 
-| Operation | Input | Output and guarantees |
+The alternative is DFS that returns its first discovered route, using an
+iterator stack and predecessor tracking. It can return a valid route with more
+legs. With the edges below, DFS exploring B first returns three legs, while
+BFS returns two:
+
+```text
+A -> B -> D -> E   (3 legs)
+A -> C -> E        (2 legs)
+```
+
+Both traversals have `O(V + E)` worst-case time and `O(V)` auxiliary space.
+BFS is chosen for its minimum-leg guarantee, not a universal or asymptotic speed
+advantage. Exhaustive simple-path enumeration can grow factorially on dense
+graphs and is used only as a tiny-graph shortestness oracle.
+
+The user-facing minimum-leg query runs BFS. The first-found DFS alternative is
+implemented in `scripts/benchmark.py` for separate comparison experiments; the
+app does not run that comparison on each route query. This comparison is distinct
+from the sampler's use of DFS below.
+
+### 3.2 Separate decision: exact-leg route exploration
+
+The sampler uses randomized iterative depth-first backtracking, a path-local
+visited set, and a separate iterator stack. It seeks distinct simple paths of
+exactly `k` legs, with a requested result limit. This objective differs from
+minimum-leg routing: a route remains eligible even when a shorter connection
+exists between its endpoints.
+
+Sampling all eligible routes first could require excessive enumeration and
+storage. Instead, the implementation stops at the result limit or reports an
+explicit resource cutoff. Simple-path-prefix enumeration can still grow
+exponentially with depth. A ten-result cap alone does not establish a linear
+search bound. Neighbor-list copying/shuffling and initial start ordering also
+have costs. The completion-status rules in Section 1.3 prevent partial results
+from being mislabeled as all routes.
+
+### 3.3 Costs under the chosen and alternative routing designs
+
+For this comparison, the alternative replaces only the minimum-leg BFS traversal
+with first-found DFS. Both designs retain the same loader, catalog, lookup
+indexes, adjacency mapping, and exact-leg sampler. Shared operations therefore
+have the same costs.
+
+Let `A` and `R` be source airport/route row counts; `P` total input-text length;
+`V` retained vertices; `E` unique directed edges; `d(v)` an outdegree; `M`
+search matches; `L` searchable catalog-text length; `Q` search/filter input
+length; and `I` an exact-identifier length. Hash-table operations use their
+standard expected costs. Sorting/comparison terms assume bounded airport-field
+and sort-key lengths, as in the shipped catalog.
+
+| Major operation | Chosen BFS routing design | Alternative first-found DFS design |
 | --- | --- | --- |
-| `search_airports(query, country=None)` | text, optional exact country | case-insensitive substring match on ID, name, city, country, IATA or ICAO; trimmed blank query matches all; optional country matches exactly ignoring case; sorted by country, city, name (casefolded), then ID |
-| `get_airport(identifier)` | trimmed ID or exact IATA/ICAO code | matching `Airport`; numeric IDs normalize leading zeros and take precedence; codes ignore case; unknown or ambiguous code raises `ValueError`; an ID disambiguates duplicate codes |
-| `direct_destinations(identifier)` | resolvable airport | all unique outgoing neighbors as `Airport` records in the search sort order; empty list if none; direction preserved |
-| `find_route(source, destination)` | resolvable endpoints | list of `Airport` records from source to destination using the fewest edges, or `None` when disconnected; unknown/ambiguous endpoints raise `ValueError` |
-| `FlightNetwork.shortest_path(start, destination)` | exact known graph labels | endpoint-inclusive ID list with the fewest edges; same known endpoint returns `[start]`; disconnected returns `None`; unknown endpoint raises `ValueError` |
-| `FlightNetwork.sample_routes(legs, limit=10, seed=None, ...)` | nonnegative exact leg count, positive result limit | immutable distinct ID sequences, each with `legs + 1` unique airports and only directed graph edges; randomized traversal; completion status distinguishes exhaustion from resource cutoff |
-| `AirportExplorer.sample_routes(...)` | same sampling inputs | identical route/status guarantees, with each ID joined to its `Airport` metadata |
+| Read, clean, build graph, and sort adjacency | `O(P + A + R + V log V + sum(d(v) log d(v)))` | Same loader and graph-construction cost |
+| Resolve an exact ID or code | `O(I)` text normalization/hashing plus an expected `O(1)` index lookup | Same lookup cost |
+| Search metadata and sort matches | `O(Q + L + M log M)` under the stated bounded-field assumptions | Same search and sorting cost |
+| Resolve an airport and list sorted direct destinations | `O(I + d(v) log d(v))` | Same direct-destination cost |
+| Route traversal after IDs are resolved | `O(V + E)` worst-case time and `O(V)` auxiliary space; guarantees the fewest legs | `O(V + E)` worst-case time and `O(V)` auxiliary space; may return a longer route |
+| Exact-leg sampler | Potentially exponential enumeration in depth, bounded in practice by the configured result/edge/deadline stops | Same separate sampler; this is not a first-found shortest-route query |
 
-For shortest-path queries, any one of multiple equally short routes satisfies
-the contract. Every adjacent pair in any returned route must be an existing
-directed edge. Queries do not modify the network. Shortest-path queries remain
-deterministic; sampling uses a query-local random generator, with an optional
-seed for repeatable tests. Caller mutations to constructor inputs or returned
-route lists cannot alter the stored graph.
+The graph needs `O(V + E)` storage plus airport metadata. Search and direct
+results require `O(M)` and `O(d(v))` output references. The sampler's randomized
+starts, active path/visited set, and retained shuffled neighbor lists use at most
+`O(V + E)` working storage, with up to `O(limit * (k + 1))` output references.
+Service-level routing also pays for resolving both input identifiers.
 
-The UI displays at most 100 airport search matches or selector candidates and
-asks the user to refine the query when more exist. Direct destinations and route
-stops are shown in full. Selected airports are stored as IDs, so duplicate names
-or missing codes do not conflate records. The CLI provides the same three modes,
-an overview, and an interactive menu. Invalid user/data input is reported without
-a traceback (exit 2); a valid query with no results is exit 0.
+### 3.4 Comparison evidence
 
-### Fixed-leg random route contract
+`scripts/benchmark.py` validates returned edges and records a tiny counterexample,
+six real-data queries, and synthetic chains/branching trees with 100, 1,000,
+and 5,000 vertices. Results are in [reports/benchmark.json](reports/benchmark.json)
+and explained in [reports/VALIDATION.md](reports/VALIDATION.md).
 
-The fourth tab accepts a positive integer `k` up to `max(V - 1, 1)`. A route has
-exactly `k` directed edges and `k + 1` distinct airport IDs. It may start and end
-anywhere, and need not be a shortest route between those endpoints. Two paths
-with the same endpoints but different intermediate airports are distinct. Codes
-and names are not used for route deduplication.
+Timings measure production BFS separately from loading and graph construction.
+Traversal counters come from a separate instrumented BFS over the same adjacency;
+its reachability and route length are checked against production results.
+Measurements illustrate the actual implementation and do not prove that a naive
+traversal must fail on this dataset or that BFS is always faster.
 
-The core API also permits `k = 0`, returning singleton-airport routes. Counts
-(`legs`, `limit`, `max_expansions`) must be actual integers rather than booleans;
-`legs >= 0`, `limit >= 1`, `max_expansions >= 1`. The deadline must be a finite
-positive numeric value, not a boolean. An empty graph or `k > V - 1` is proven
-empty without enumeration.
+## 4. Falsification line and verification
 
-Starts and neighbor orders are shuffled by a local `random.Random(seed)`. This
-is a varied randomized-order sample, **not uniform sampling from all paths**.
-Iterative depth-first backtracking uses a path-local visited set and never revisits
-an airport within a route. It stops when ten routes have been found, when every
-eligible path has been explored, or when a resource limit is reached.
+### 4.1 Falsification line
 
-`RouteSearchResult`/`AirportRouteSample` include immutable route tuples,
-`examined_edges`, and `stop_reason`:
+**If a minimum-leg query returns an invalid directed route, returns more legs
+than an independently enumerated shortest path, or reports no route when that
+enumeration finds one, the routing contract is broken.**
 
-- `limit_reached`: the requested result limit was found; no total count is claimed.
-- `exhausted`: traversal finished or the vertex-count bound proves emptiness;
-  all eligible routes are included. If fewer than ten exist, they are all shown.
-- `search_budget` / `time_limit`: search stopped early; any returned subset is
-  valid, but must be described as possibly incomplete. Zero partial results do
-  not prove that no route exists.
+This single sentence states a concrete failure condition for the primary routing
+claim. The other input, data-cleaning, and sampling contracts above are also
+checkable through their corresponding tests.
 
-The defaults are 100,000 examined candidate edges and a two-second deadline,
-checked during enumeration. The deadline is a responsiveness guard, not a strict
-end-to-end wall-time guarantee including loading, allocation and rendering.
+### 4.2 Tests tied to the contracts
 
-The UI generates only on button press, stores the submitted leg count with its
-result, and hides that result when the input differs. Unrelated reruns do not
-resample. Each route has one nonwrapping table row, with dynamically generated
-departure/transfer/arrival columns and horizontal overflow scrolling. Compact
-airport labels have escaped full-record tooltips; source text is HTML-escaped.
-Incomplete and exhausted outcomes are described differently.
+| Contract or possible failure | Existing evidence |
+| --- | --- |
+| A valid route is returned but it is not shortest | `tests/test_network.py::test_bfs_beats_first_path_dfs_in_both_branch_orders` checks the two-leg/three-leg counterexample. |
+| Invalid edges, incorrect minimum length, or a missed connection | `tests/test_network.py::test_all_three_airport_directed_graphs_match_exhaustive_oracle` enumerates all 64 directed three-node graphs and all nine endpoint pairs: 576 queries. Its oracle enumerates simple paths without using BFS. |
+| Direction, cycles, isolation, zero legs, unknown airports, mutation, or state leaking between queries | The remaining cases in `tests/test_network.py`. |
+| Malformed data, duplicate IDs/edges, missing values, bad references, or incorrect cleaning counts | `tests/test_loader.py`; `tests/test_snapshot.py` also checks raw hashes and the pinned real-data counts and routes. |
+| Wrong exact-leg length, repeated airports, or missing routes in a completed tiny search | `tests/test_sampling.py::test_all_tiny_graphs_return_every_exact_leg_simple_route` checks permutation-enumerated results on every three-node directed graph at leg counts 0-3. |
+| A truncated search falsely claims all/no routes | The edge-budget and mocked-deadline tests in `tests/test_sampling.py`, plus the corresponding UI cases. |
+| Metadata/identifier joins or command behavior differ from the contract | `tests/test_service.py` and `tests/test_cli.py`. |
+| Dynamic table shape, escaping, stale-result handling, or button behavior differs from the contract | `tests/test_route_table.py` and `tests/test_app.py` inspect HTML and actual Streamlit interactions; these are not screenshot-layout tests. |
 
-## 5. Algorithm decision and complexity
+For the final video's falsification demonstration, show the sentence in
+Section 4.1 and the exhaustive-oracle test above, then run that test using the
+Python environment installed according to [README.md](README.md). For a
+repository-local Windows environment:
 
-Chosen representation: a directed, unweighted adjacency list, stored as a
-dictionary of neighbor tuples. BFS uses `collections.deque`, marks vertices when
-first discovered, records predecessors and reconstructs the path when the
-destination is first discovered. Its layers enumerate airports reachable in
-0, 1, 2, ... legs, so first discovery gives the minimum leg count. Visited tracking
-prevents cycles from causing repeated traversal.
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_network.py::test_all_three_airport_directed_graphs_match_exhaustive_oracle -q
+```
 
-Alternative: iterative DFS that returns the first found route. It can find a
-valid connection but does not minimize the edge count. On `A → B → D → E` and
-`A → C → E`, exploring B first returns 3 legs with DFS; BFS returns 2.
-Both traversals are `O(V + E)` worst case with `O(V)` auxiliary space. BFS is
-chosen for its guarantee, not an asymptotic speed advantage. Enumerating all
-simple paths to choose the shortest can grow factorially on dense graphs and is
-used only as a tiny-test shortestness oracle. The new fixed-leg explorer has a
-different objective: enumerate randomized simple-path prefixes until enough
-exact-length examples are collected, with explicit resource limits.
+### 4.3 Reproducibility and acceptance evidence
 
-Let `A` and `R` be source airport/route record counts, `V` retained airports,
-`E` unique edges, `d(v)` an airport's outdegree, `M` search matches, and `L` the
-total searchable metadata text length (including IDs/codes).
+`scripts/validate_data.py` checks source hashes, CSV structure, accounting, and
+loaded graph counts. The full-data tests include direct DTW-LHR and three-leg
+DTW-PPG routes. The recorded full test results and methods are in
+[reports/VALIDATION.md](reports/VALIDATION.md); timing values are local
+measurements, not performance guarantees.
 
-| Operation | Expected/worst query work as applicable | Extra storage |
-| --- | --- | --- |
-| Load and build deterministic graph | expected `O(A + R)` ID/set operations, plus `O(V log V + Σ d(v) log d(v))` sorting and input text parsing | `O(V + E)` graph plus metadata text |
-| Exact ID/code resolution | expected dictionary lookup `O(1)` after reading/normalizing the identifier | code index `O(V)` references |
-| Airport search | `O(L + M log M)` under bounded sort-key lengths | `O(M)` results |
-| Direct destinations | `O(d(v) log d(v))` to sort displayed metadata | `O(d(v))` results |
-| Fewest-leg BFS | `O(V + E)` worst case; can stop early | `O(V)` predecessor map, queue and route |
-| First-found DFS alternative | `O(V + E)` worst case; no minimum guarantee | `O(V)` visited/predecessors/stack |
-| Exact-leg route sampling | exponential simple-path-prefix enumeration in unrestricted depth; stopped at result/edge/time limits; neighbor-list shuffling also processes outgoing neighbors | `O(V + E)` starts/path/retained shuffled neighbors, plus `O(limit * (k + 1))` output |
+Before final submission, clone the repository into a new empty folder and follow
+the README's installation, data, test, and interface-start commands. This is an
+acceptance check to perform, not a claim here that a separate fresh installation
+has already been verified.
 
-Complexity uses standard expected hash-table costs and bounded-size airport
-labels/text comparisons; large text labels add string-processing costs. Timings
-in `reports/benchmark.json` exclude data loading and graph construction. Synthetic
-work counters come from a separately instrumented BFS over the same adjacency,
-checked against production reachability and route length; they are not counters
-inside the timed production method.
-
-## 6. Verification and falsification
-
-**Falsification line:** If a returned route contains an absent directed edge, a
-shortest-path result is longer than an independently enumerated minimum (or misses
-an existing connection), or an exact-leg sample has the wrong length/repeated
-airports or falsely claims an incomplete search is exhaustive, the contract is
-broken.
-
-`tests/test_network.py` checks all 64 directed three-airport graphs and all nine
-endpoint pairs per graph against simple-path enumeration: 576 queries. It also
-checks direct routes, cycles, disconnection, zero-leg routes, ties, direction,
-input-copy behavior and repeated calls. Loader tests exercise malformed data,
-missing values, duplicate IDs/edges, skipped references and accounting.
-Service tests verify metadata search, exact resolution, ambiguity and joins.
-CLI and AppTest cases exercise actual input and displayed outputs.
-`tests/test_snapshot.py` verifies shipped source hashes, cleaning counts, direct
-DTW–LHR and three-leg DTW–PPG paths.
-
-`tests/test_sampling.py` independently enumerates permutations to check complete
-route sets on tiny graphs, including every three-node directed graph for leg
-counts 0–3. It tests exact length even in the presence of a shortcut, distinct
-intermediate paths, cycles, sampling limits, seeds, input validation and honest
-edge/deadline cutoffs. Service tests verify metadata/status joins. The HTML table
-and AppTest cases check dynamic columns, nonwrapping markup, escaped labels,
-generation, insufficient results, empty results and state persistence.
-
-`scripts/validate_data.py` audits raw source structure/hashes and loaded graph
-counts. `scripts/benchmark.py` records the tiny BFS/DFS counterexample, six real
-queries, and chains/branching trees of 100, 1,000 and 5,000 vertices. It validates
-every returned edge and separately measures traversal work. These modest data
-sizes do not establish that a naive traversal must time out or that a particular
-grade tier has been achieved. See measured evidence in `reports/VALIDATION.md`.
-
-## 7. Limits and reproducibility
-
-No claims about present-day service, shortest physical distance, cheapest fares,
-flight duration, visas, schedules, missed connections, or enumerating all optimal
-routes. Historical route coverage is incomplete; isolated airports may reflect
-the mismatch between metadata coverage and route coverage. Airport codes/names
-are shown from the shipped airport catalog. Changing the source files requires
-regenerating the profile, benchmark and pinned-snapshot acceptance expectations.
-
-The application is read-only and requires no credentials or network after
-installation. The Streamlit catalog is cached by data directory until process
-restart or explicit cache clearing; restart after replacing files in the same
-directory. The CLI reloads local files on each process invocation. `README.md`
-documents the tested Python version, dependencies, launch and validation commands.
+Changing the raw snapshot requires regenerating its profile and benchmark and
+reviewing the pinned-snapshot test expectations. Read this contract beside the
+submitted code; any future behavior change must be reflected here.
