@@ -5,6 +5,7 @@ from itertools import combinations, permutations
 import pytest
 
 from airport_explorer import FlightNetwork
+from scripts.benchmark import first_found_dfs
 
 
 def test_bfs_beats_first_path_dfs_in_both_branch_orders():
@@ -101,24 +102,78 @@ def _exhaustive_minimum_legs(connections, start, destination):
     return None
 
 
-def test_all_three_airport_directed_graphs_match_exhaustive_oracle():
+def _three_airport_graphs():
+    """Generate the same 64 loop-free directed graphs for both implementations."""
     nodes = ("A", "B", "C")
     possible_edges = [(left, right) for left in nodes for right in nodes if left != right]
-    # All 64 graphs include empty graphs, cycles, ties, and disconnected nodes.
     for edge_count in range(len(possible_edges) + 1):
         for edges in combinations(possible_edges, edge_count):
             connections = {node: set() for node in nodes}
             for left, right in edges:
                 connections[left].add(right)
-            network = FlightNetwork(connections)
-            for start in nodes:
-                for destination in nodes:
-                    expected_legs = _exhaustive_minimum_legs(connections, start, destination)
-                    route = network.shortest_path(start, destination)
-                    if expected_legs is None:
-                        assert route is None, (edges, start, destination, route)
-                    else:
-                        assert route is not None
-                        assert route[0] == start and route[-1] == destination
-                        assert all(b in connections[a] for a, b in zip(route, route[1:]))
-                        assert len(route) - 1 == expected_legs, (edges, route)
+            yield connections
+
+
+def _route_contract_failure(connections, start, destination, route):
+    """Check the route contract independently; return its first failure or None."""
+    expected_legs = _exhaustive_minimum_legs(connections, start, destination)
+    if expected_legs is None:
+        return None if route is None else "Reachability: returned a route where none exists."
+    if route is None:
+        return "Reachability: missed an existing route."
+    if not route or route[0] != start or route[-1] != destination:
+        return "Endpoints: the route must include the requested endpoints."
+    if any(node not in connections for node in route):
+        return "Edges: the route contains an unknown airport."
+    if any(b not in connections[a] for a, b in zip(route, route[1:])):
+        return "Edges: the route contains an absent directed edge."
+    if len(route) - 1 != expected_legs:
+        return f"Shortestness: returned {len(route) - 1} legs; minimum is {expected_legs}."
+    return None
+
+
+def test_all_three_airport_directed_graphs_match_exhaustive_oracle():
+    for connections in _three_airport_graphs():
+        network = FlightNetwork(connections)
+        for start in connections:
+            for destination in connections:
+                route = network.shortest_path(start, destination)
+                failure = _route_contract_failure(connections, start, destination, route)
+                assert failure is None, (connections, start, destination, route, failure)
+
+
+def test_same_oracle_rejects_first_found_dfs_shortestness_mutant():
+    """Pass only when the shared checks reject actual DFS for nonminimum routes."""
+    queries = 0
+    shortestness_failures = []
+    witness = None
+    witness_graph = {"A": {"B", "C"}, "B": {"C"}, "C": set()}
+    for connections in _three_airport_graphs():
+        network = FlightNetwork(connections)
+        for start in connections:
+            for destination in connections:
+                queries += 1
+                route = first_found_dfs(network.connections, start, destination)
+                failure = _route_contract_failure(connections, start, destination, route)
+                if failure is not None:
+                    # Invalid edges, exceptions, or missed routes are not evidence
+                    # that first-found DFS violates the minimum-leg guarantee.
+                    assert failure.startswith("Shortestness:"), failure
+                    shortestness_failures.append(failure)
+                if connections == witness_graph and start == "A" and destination == "C":
+                    witness = (dict(network.connections), route, failure)
+
+    assert queries == 576
+    # With sorted A/B/C neighbors, three endpoint pairs can prefer the longer
+    # branch, each in eight graphs distinguished by the other three edges.
+    assert len(shortestness_failures) == 24
+    assert witness is not None
+    graph, route, failure = witness
+    assert graph == {"A": ("B", "C"), "B": ("C",), "C": ()}
+    assert route == ["A", "B", "C"]
+    assert _exhaustive_minimum_legs(graph, "A", "C") == 1
+    assert failure == "Shortestness: returned 2 legs; minimum is 1."
+    print(f"Same oracle rejected first-found DFS on {len(shortestness_failures)}/{queries} "
+          "queries, all for nonminimum leg counts.")
+    print(f"Counterexample input: {graph}")
+    print("DFS returned: A -> B -> C (2 legs); independent oracle: A -> C (1 leg).")

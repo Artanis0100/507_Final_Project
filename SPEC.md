@@ -233,18 +233,18 @@ tests and printed by `scripts/validate_data.py`.
 Chosen representation: a directed, unweighted adjacency list stored as a
 dictionary of neighbor tuples. For minimum-leg routing, the application chooses
 BFS using `collections.deque`, a discovered/predecessor map, and path
-reconstruction. First discovery occurs in layers of 0, 1, 2, ... legs, so it
-guarantees the fewest legs. Discovery tracking prevents repeated traversal
-through cycles.
+reconstruction. The FIFO queue explores layers of 0, 1, 2, ... legs, so an
+airport is first discovered at its smallest leg count. The predecessor map
+rebuilds that path. Discovery tracking prevents repeated traversal through cycles.
 
 The alternative is DFS that returns its first discovered route, using an
 iterator stack and predecessor tracking. It can return a valid route with more
-legs. With the edges below, DFS exploring B first returns three legs, while
-BFS returns two:
+legs. With the edges below, DFS exploring B first returns two legs, while
+BFS takes the direct one-leg connection:
 
 ```text
-A -> B -> D -> E   (3 legs)
-A -> C -> E        (2 legs)
+A -> B -> C       (2 legs)
+A -> C            (1 leg)
 ```
 
 Both traversals have `O(V + E)` worst-case time and `O(V)` auxiliary space.
@@ -338,6 +338,7 @@ checkable through their corresponding tests.
 | --- | --- |
 | A valid route is returned but it is not shortest | `tests/test_network.py::test_bfs_beats_first_path_dfs_in_both_branch_orders` checks the two-leg/three-leg counterexample. |
 | Invalid edges, incorrect minimum length, or a missed connection | `tests/test_network.py::test_all_three_airport_directed_graphs_match_exhaustive_oracle` enumerates all 64 directed three-node graphs and all nine endpoint pairs: 576 queries. Its oracle enumerates simple paths without using BFS. |
+| An evaluation that would accept a plausible nonshortest implementation | `tests/test_network.py::test_same_oracle_rejects_first_found_dfs_shortestness_mutant` runs actual first-found DFS through the same graph inputs and route-contract checker. It confirms 24 shortestness failures out of 576 queries and explicitly checks the two-leg A -> B -> C route against the one-leg A -> C minimum. |
 | Direction, cycles, isolation, zero legs, unknown airports, mutation, or state leaking between queries | The remaining cases in `tests/test_network.py`. |
 | Malformed data, duplicate IDs/edges, missing values, bad references, or incorrect cleaning counts | `tests/test_loader.py`; `tests/test_snapshot.py` also checks raw hashes and the pinned real-data counts and routes. |
 | Wrong exact-leg length, repeated airports, or missing routes in a completed tiny search | `tests/test_sampling.py::test_all_tiny_graphs_return_every_exact_leg_simple_route` checks permutation-enumerated results on every three-node directed graph at leg counts 0-3. |
@@ -346,13 +347,17 @@ checkable through their corresponding tests.
 | Dynamic table shape, escaping, stale-result handling, or button behavior differs from the contract | `tests/test_route_table.py` and `tests/test_app.py` inspect HTML and actual Streamlit interactions; these are not screenshot-layout tests. |
 
 For the final video's falsification demonstration, show the sentence in
-Section 4.1 and the exhaustive-oracle test above, then run that test using the
+Section 4.1 and both oracle tests above, then run those tests using the
 Python environment installed according to [README.md](README.md). For a
 repository-local Windows environment:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_network.py::test_all_three_airport_directed_graphs_match_exhaustive_oracle -v
+.\.venv\Scripts\python.exe -m pytest tests/test_network.py -k oracle -v -s
 ```
+
+The two tests pass when BFS meets the contract and the same checker rejects
+first-found DFS specifically for nonminimum routes. The terminal also prints the
+DFS rejection count and three-airport counterexample.
 
 ### 4.3 Reproducibility and acceptance evidence
 
@@ -363,6 +368,11 @@ individual test results and the overall summary. The documented verification
 commands print their evidence in the terminal without creating report files;
 timing values are local measurements, not performance guarantees. See
 [README.md](README.md) for installation and all verification commands.
+
+The exhaustive oracle covers only three-airport graphs. On the real 7,698-airport
+graph, the tests and benchmark check selected route queries, rather than every
+endpoint pair. This is a limit of the empirical evaluation, distinct from the
+algorithm's minimum-leg argument and from the source's historical-data limits.
 
 Before final submission, clone the repository into a new empty folder and follow
 the README's installation, data, test, and interface-start commands. This is an

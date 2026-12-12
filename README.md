@@ -139,23 +139,23 @@ macOS/Linux:
 ./.venv/bin/python scripts/benchmark.py --repetitions 7
 ```
 
-Tests use local CSV fixtures and small graphs and also check the shipped real dataset. They do not download data. The small-graph checks compare 576 shortest-route queries across all 64 directed three-node graphs with an independent exhaustive oracle. UI tests use Streamlit AppTest to inspect actual controls and displayed results.
+Tests use local CSV fixtures and small graphs and also check the shipped real dataset. They do not download data. The small-graph checks compare 576 shortest-route queries across all 64 loop-free directed three-node graphs with an independent exhaustive oracle. The same checks also run against actual first-found DFS and reject 24 queries specifically for nonminimum routes, including A -> B -> C when A -> C is available. UI tests use Streamlit AppTest to inspect actual controls and displayed results.
 
 All verification results are printed directly in the terminal:
 
-- `python -m pytest -v` displays each test's status and the final summary. The suite contains **156 test cases**; use the current run's summary to confirm that they pass.
+- `python -m pytest -v` displays each test's status and the final summary. The suite contains **157 test cases**, including the added DFS-rejection check; use the current run's summary to confirm that they pass.
 - `scripts/validate_data.py` displays source hashes, CSV checks, cleaning counts and skip reasons, graph statistics, top destination counts, and a checked sample of five-leg routes.
 - `scripts/benchmark.py` displays the tiny input graph and actual BFS/DFS paths, real-data comparisons, traversal counters, and scaling timings. It explains why BFS guarantees the fewest legs while first-found DFS does not. Timings vary between computers.
 
 These commands do not create or update JSON, XML, or log report files. The validation scripts read the source files and provenance in `data/`.
 
-For the video's falsification demonstration, show the corresponding code in `tests/test_network.py`, then run this existing test:
+For the video's falsification demonstration, show the shared oracle and both checks in `tests/test_network.py`, then run:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_network.py::test_all_three_airport_directed_graphs_match_exhaustive_oracle -v
+.\.venv\Scripts\python.exe -m pytest tests/test_network.py -k oracle -v -s
 ```
 
-On macOS/Linux, replace the interpreter path with `./.venv/bin/python`. This selects one case from the same 156-case suite; it checks 576 queries across all 64 loop-free directed three-airport graphs.
+On macOS/Linux, replace the interpreter path with `./.venv/bin/python`. This selects two cases from the 157-case suite: BFS agrees with the oracle on all 576 queries, while the negative-control test confirms that the same oracle rejects first-found DFS on 24 of those queries. `-s` displays the rejection count and concrete counterexample. Both tests pass because BFS is correct and the unsuitable alternative is detected.
 
 ## Update an existing checkout with git pull
 
