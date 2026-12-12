@@ -252,3 +252,16 @@ Prompts include summaries of actual questions and reconstructed prompts used to 
 
   1. Confirmed that the code and data are included, and explained that the parent virtual environment is not copied with the folder, so dependencies must be installed in the new location.
   2. No file changes; this entry confirmed the project's delivery and runtime requirements.
+
+## Entry 23 | 2026-12-12
+
+- **Prompt:** Print all necessary test and evaluation results in the terminal instead of saving them to local report files.
+- **AI output:**
+
+  1. Changed the validation and benchmark scripts to print data checks, cleaning statistics, five-leg route samples, and BFS/DFS paths, timings, and comparison reasons directly in the terminal. Removed saved reports and updated the verification commands; all 156 existing tests passed.
+  2. Modified `scripts/validate_data.py`, `scripts/benchmark.py`, `README.md`, `SPEC.md`, and `.gitignore`. Deleted `reports/` and its six archived report files.
+
+- **What you kept / changed / why:**
+
+  1. **Kept:** Kept the changes that display verification results in the terminal and remove generated report files. The existing data, algorithms, and 156-test suite were retained.
+  2. **Why:** I can show the evidence directly during the final video without opening separate reports or updating old result files.
