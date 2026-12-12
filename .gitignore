@@ -66,4 +66,4 @@ Desktop.ini
 !/reports/server-smoke.log
 
 # Source, tests, data/, docs/, and reports/ belong in the repository.
-# Keep .streamlit/config.toml, requirements files, SPEC.md, and AI_LOG.md.
+# Keep .streamlit/config.toml, requirements.txt, SPEC.md, and AI_LOG.md.

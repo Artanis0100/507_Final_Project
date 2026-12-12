@@ -2,13 +2,18 @@
 
 These are actual local measurements for the shipped snapshot, not performance
 guarantees or a statement of an awarded grade. Tested on Windows 11 with Python
-3.12.8, Streamlit 1.68.0 and pytest 9.2.0. Commands below run from `air/complete`
-using the already configured environment in the parent `air/.venv`.
+3.12.8, Streamlit 1.68.0 and pytest 9.2.0. The measurements below retain their
+original environment and results; the commands reproduce the checks from any
+checkout directory. Run them from the repository root, containing `app.py` and
+`requirements.txt`, after following the Python 3.12 setup and dependency
+installation instructions in [README.md](../README.md). They use a repository-local
+`.venv`; on macOS/Linux, replace `.\.venv\Scripts\python.exe` with
+`./.venv/bin/python`.
 
 ## Functional verification
 
 ```powershell
-..\.venv\Scripts\python.exe -m pytest -q --junitxml=reports/pytest-results.xml
+.\.venv\Scripts\python.exe -m pytest -q --junitxml=reports/pytest-results.xml
 ```
 
 Latest result: **156 passed in 23.40 seconds**, with no failures or warnings in the
@@ -70,19 +75,19 @@ these are distinct from the `O(V+E)` shortest-route BFS measurements below.
 
 CLI smoke checks against the full dataset passed:
 
-- `python main.py search Detroit`: three matching airport records.
-- `python main.py route DTW LHR`: one direct leg.
-- `python main.py route DTW PPG`: `DTW → NRT → HNL → PPG`, three legs and two transfers.
-- `python main.py stats`: counts matching the profile below.
+- `.\.venv\Scripts\python.exe main.py search Detroit`: three matching airport records.
+- `.\.venv\Scripts\python.exe main.py route DTW LHR`: one direct leg.
+- `.\.venv\Scripts\python.exe main.py route DTW PPG`: `DTW → NRT → HNL → PPG`, three legs and two transfers.
+- `.\.venv\Scripts\python.exe main.py stats`: counts matching the profile below.
 - Unknown airport input: friendly error and exit code 2.
 
-Python compilation checks for source, scripts and tests passed, and `pip check`
-reported no broken requirements.
+Python compilation checks for source, scripts and tests passed, and
+`.\.venv\Scripts\python.exe -m pip check` reported no broken requirements.
 
 ## Source and data-cleaning audit
 
 ```powershell
-..\.venv\Scripts\python.exe scripts/validate_data.py
+.\.venv\Scripts\python.exe scripts/validate_data.py
 ```
 
 [data_profile.json](data_profile.json) contains the full profile and source hashes.
@@ -116,7 +121,7 @@ airline frequencies. The full top ten is in the profile JSON.
 ## Algorithm comparison and scale
 
 ```powershell
-..\.venv\Scripts\python.exe scripts/benchmark.py --repetitions 7
+.\.venv\Scripts\python.exe scripts/benchmark.py --repetitions 7
 ```
 
 [benchmark.json](benchmark.json) records source hashes, platform, full routes,

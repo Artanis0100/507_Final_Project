@@ -8,14 +8,16 @@ An SI 507 project for exploring airport connectivity. Users can search airports,
 
 Install **Python 3.12** and **Git** first. The project was verified on Windows with Python 3.12.8; corresponding macOS/Linux commands are also provided below.
 
-Use `git clone` to get the code for the first time. Replace the URL below with the actual GitHub repository URL. The final argument, `airport-connection-explorer`, is the local folder name and can stay as shown:
+Clone the repository into a new directory. The example uses `airport-connection-explorer` as the local folder name; you can choose another name and use it in the `cd` command:
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git airport-connection-explorer
+git clone https://github.com/Artanis0100/507_Final_Project.git airport-connection-explorer
 cd airport-connection-explorer
 ```
 
 **Run all commands below from the repository root: the directory containing `README.md`, `app.py`, `main.py`, and `requirements.txt`.**
+
+The cloned directory itself is the project root, regardless of its name or location. Keep `airport_explorer/`, `data/`, `scripts/`, `tests/`, and `reports/` directly inside it. Default data and report paths are resolved from the source files' locations within this root. Create `.venv/` inside this same directory; all commands below use that local environment.
 
 The `.venv` directory is excluded from Git. Each user needs to create an environment and install dependencies in their own checkout before the first run.
 
@@ -41,7 +43,7 @@ python3.12 -m venv .venv
 
 If `python3` points to Python 3.12 on your system, you can create the environment with `python3 -m venv .venv`.
 
-These commands call the environment's Python directly, so activation is not required. Install `requirements.txt` to run the web app; instructions for testing and development appear below.
+These commands call the environment's Python directly, so activation is not required. The single `requirements.txt` installs Streamlit and pytest for both running and testing the project.
 
 ### Open and stop the app
 
@@ -117,12 +119,12 @@ On macOS/Linux, replace the interpreter path with `./.venv/bin/python`. Download
 
 ## Tests and validation
 
-Install the development dependencies to run pytest. `requirements-dev.txt` includes the web dependencies, so installing both requirements files separately is unnecessary.
+The same `requirements.txt` includes everything needed to run the app and tests. Use the repository-local `.venv` created during setup.
 
 Windows:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe scripts/validate_data.py
 .\.venv\Scripts\python.exe scripts/benchmark.py --repetitions 7
@@ -131,7 +133,7 @@ Windows:
 macOS/Linux:
 
 ```bash
-./.venv/bin/python -m pip install -r requirements-dev.txt
+./.venv/bin/python -m pip install -r requirements.txt
 ./.venv/bin/python -m pytest
 ./.venv/bin/python scripts/validate_data.py
 ./.venv/bin/python scripts/benchmark.py --repetitions 7
@@ -169,7 +171,7 @@ git pull
 ./.venv/bin/python -m streamlit run app.py
 ```
 
-If you also need to run tests, install `requirements-dev.txt` instead of `requirements.txt`. Continue using the existing virtual environment.
+Continue using the existing virtual environment for both the app and tests.
 
 ## Troubleshooting
 
@@ -195,12 +197,10 @@ airport-connection-explorer/
 ├── tests/                  Unit, integration, and UI interaction tests
 ├── scripts/                Data validation and BFS/DFS measurements
 ├── reports/                Shipped verification results
-├── docs/                   Defense reading guide
 ├── .streamlit/             Shared web app configuration
 ├── .gitignore              Local environments, caches, and secrets
 ├── download_data.py        Download the pinned raw snapshot
-├── requirements.txt        Web app dependencies
-├── requirements-dev.txt    Test and development dependencies
+├── requirements.txt        Application and test dependencies
 ├── pytest.ini              Test configuration
 ├── README.md               Installation and usage
 ├── SPEC.md                 Data rules, algorithm contracts, and limits
@@ -209,4 +209,4 @@ airport-connection-explorer/
 
 Data flow: `OpenFlights → download_data.py → data/*.dat → loader.py → Airport + FlightNetwork → service.py → app.py / cli.py → displayed results`. Both interfaces share the query logic. The loader cleans records in memory and leaves the raw files unchanged.
 
-See [SPEC.md](SPEC.md) for the project contract. To prepare for the defense, use [docs/DEFENSE_GUIDE.md](docs/DEFENSE_GUIDE.md) to follow the class responsibilities, BFS implementation, and test evidence.
+See [SPEC.md](SPEC.md) for the project contract, algorithm comparison, and limitations. Section 4 includes the falsification line and its test command. For the final 3-5 minute video, demonstrate at least three interaction modes, explain the BFS/DFS choice with a distinguishing example, read the falsification line and show and run its test, then state one limitation.

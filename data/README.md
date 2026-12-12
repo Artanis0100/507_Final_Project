@@ -27,10 +27,20 @@ contents under the
 [Database Contents License](https://opendatacommons.org/licenses/dbcl/1.0/).
 Keep the source attribution when distributing the data or a derived dataset.
 
-To download the same pinned snapshot again, run from `air/complete`:
+To download the same pinned snapshot again, run from the repository root (the
+directory containing `download_data.py` and this `data/` directory), after creating
+the local `.venv` environment as described in [the main README](../README.md).
+
+Windows:
 
 ```powershell
-python download_data.py
+.\.venv\Scripts\python.exe download_data.py
+```
+
+macOS/Linux:
+
+```bash
+./.venv/bin/python download_data.py
 ```
 
 The script checks CSV column counts and saves response bytes unchanged.
