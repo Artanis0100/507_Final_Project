@@ -224,7 +224,7 @@ No airport rows are skipped. Of 67,663 route rows, 904 are skipped and 29,853
 are merged as duplicates. The skipped records comprise 423 invalid IDs,
 469 unknown retained airport IDs, 11 invalid/nonzero stop fields, and one
 self-loop. These counts are snapshot-specific and are checked in the acceptance
-tests and [reports/data_profile.json](reports/data_profile.json).
+tests and printed by `scripts/validate_data.py`.
 
 ## 3. DS&A decision and expected complexity
 
@@ -304,10 +304,15 @@ Service-level routing also pays for resolving both input identifiers.
 
 ### 3.4 Comparison evidence
 
-`scripts/benchmark.py` validates returned edges and records a tiny counterexample,
+`scripts/benchmark.py` validates returned edges and prints a tiny counterexample,
 six real-data queries, and synthetic chains/branching trees with 100, 1,000,
-and 5,000 vertices. Results are in [reports/benchmark.json](reports/benchmark.json)
-and explained in [reports/VALIDATION.md](reports/VALIDATION.md).
+and 5,000 vertices. The terminal output includes the input graph, actual BFS/DFS
+routes and leg counts, measured times, traversal counters, and interpretation.
+Run it from the repository root using the local environment:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/benchmark.py --repetitions 7
+```
 
 Timings measure production BFS separately from loading and graph construction.
 Traversal counters come from a separate instrumented BFS over the same adjacency;
@@ -346,22 +351,24 @@ Python environment installed according to [README.md](README.md). For a
 repository-local Windows environment:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_network.py::test_all_three_airport_directed_graphs_match_exhaustive_oracle -q
+.\.venv\Scripts\python.exe -m pytest tests/test_network.py::test_all_three_airport_directed_graphs_match_exhaustive_oracle -v
 ```
 
 ### 4.3 Reproducibility and acceptance evidence
 
-`scripts/validate_data.py` checks source hashes, CSV structure, accounting, and
-loaded graph counts. The full-data tests include direct DTW-LHR and three-leg
-DTW-PPG routes. The recorded full test results and methods are in
-[reports/VALIDATION.md](reports/VALIDATION.md); timing values are local
-measurements, not performance guarantees.
+`scripts/validate_data.py` prints source hashes, CSV structure checks, cleaning
+accounting, graph counts, and checked five-leg sample routes. The full-data tests
+include direct DTW-LHR and three-leg DTW-PPG routes. `python -m pytest -v` prints
+individual test results and the overall summary. The documented verification
+commands print their evidence in the terminal without creating report files;
+timing values are local measurements, not performance guarantees. See
+[README.md](README.md) for installation and all verification commands.
 
 Before final submission, clone the repository into a new empty folder and follow
 the README's installation, data, test, and interface-start commands. This is an
 acceptance check to perform, not a claim here that a separate fresh installation
 has already been verified.
 
-Changing the raw snapshot requires regenerating its profile and benchmark and
+Changing the raw snapshot requires rerunning data validation and the benchmark and
 reviewing the pinned-snapshot test expectations. Read this contract beside the
 submitted code; any future behavior change must be reflected here.

@@ -62,8 +62,5 @@ Desktop.ini
 *.tmp
 *.temp
 
-# Preserve the startup log referenced by reports/VALIDATION.md.
-!/reports/server-smoke.log
-
-# Source, tests, data/, docs/, and reports/ belong in the repository.
+# Source, tests, data/, and scripts/ belong in the repository.
 # Keep .streamlit/config.toml, requirements.txt, SPEC.md, and AI_LOG.md.

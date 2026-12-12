@@ -1,8 +1,9 @@
 """Reproduce BFS/DFS correctness examples and measured query/scaling evidence.
 
-Run from the project directory with ``python scripts/benchmark.py``. Timings are
-local measurements, not promises about another computer. Instrumented counters
-are collected separately from timings of the production BFS implementation.
+Run from the project directory with ``python scripts/benchmark.py`` to print the
+evaluation evidence in the terminal. Timings are local measurements, not promises
+about another computer. Instrumented counters are collected separately from
+timings of the production BFS implementation.
 """
 
 from __future__ import annotations
@@ -13,11 +14,11 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import hashlib
-import json
 from pathlib import Path
 import platform
 from statistics import median
 import sys
+from textwrap import fill
 from time import perf_counter
 
 
@@ -281,21 +282,105 @@ def run_benchmark(data_dir: Path, repetitions: int) -> dict:
     }
 
 
+def _print_path(label: str, path: list[str] | None) -> None:
+    """Print every path vertex, wrapping long routes without truncating them."""
+    description = "No route" if path is None else " -> ".join(path)
+    print(fill(
+        f"{label}: {description}", width=112, subsequent_indent="    ",
+        break_long_words=False, break_on_hyphens=False,
+    ))
+
+
+def print_report(report: dict) -> None:
+    """Print the complete measured evidence, including full computed route IDs."""
+    print("AIRPORT ROUTING EVALUATION")
+    print(f"Generated at UTC: {report['generated_at_utc']}")
+    print(f"Python: {report['python']}")
+    print(f"Platform: {report['platform']}")
+    print(f"Repetitions per timed query: {report['repetitions']}")
+    print(f"Timing: {report['timing_method']}")
+    print("Data loading and graph construction are outside the query timings.")
+    print(f"Timed BFS: {report['timed_bfs']}")
+    print(f"Timed DFS: {report['timed_dfs']}")
+    print(fill(f"Work counters: {report['counter_method']}", width=112))
+    print(fill(f"Path validation: {report['path_validation']}", width=112))
+    dataset = report["dataset"]
+    print(f"\nSOURCE SNAPSHOT: {dataset['airports']:,} airports; "
+          f"{dataset['directed_unique_routes']:,} distinct directed connections")
+    for filename, details in dataset["source_files"].items():
+        print(f"  {filename}: {details['bytes']:,} bytes")
+        print(f"    SHA-256: {details['sha256']}")
+
+    tiny = report["tiny_counterexample"]
+    print("\nSMALL-GRAPH CORRECTNESS COMPARISON")
+    print("Input adjacency (each listed neighbor is an outgoing directed edge):")
+    for source, destinations in tiny["adjacency"].items():
+        print(f"  {source}: {', '.join(destinations) or '(no outgoing edges)'}")
+    _print_path("BFS path", tiny["bfs_path"])
+    _print_path("First-found DFS path", tiny["dfs_path"])
+    print(f"Flight legs: BFS={tiny['bfs_legs']}; DFS={tiny['dfs_legs']}")
+    print(f"Median milliseconds: BFS={tiny['bfs_median_ms']:.6f}; "
+          f"DFS={tiny['dfs_median_ms']:.6f}")
+    counts = tiny["instrumented_bfs"]
+    print(f"BFS work: reached={counts['reached_nodes']}; "
+          f"expanded={counts['expanded_nodes']}; examined edges={counts['examined_edges']}")
+    print(f"Valid path edges: {tiny['path_edges_verified']}; "
+          f"instrumented/production leg counts agree: "
+          f"{tiny['instrumented_bfs_matches_production_leg_count']}")
+    print(fill(
+        "BFS explores airports in increasing leg count, so it reaches E in two "
+        "legs. DFS follows the B branch first and returns a valid three-leg route. "
+        "This demonstrates a correctness difference, not a universal speed advantage.",
+        width=112,
+    ))
+
+    print("\nFULL-DATA QUERY COMPARISON (median milliseconds)")
+    print(f"{'Query':<14} {'BFS legs':>8} {'DFS legs':>8} {'BFS ms':>11} "
+          f"{'DFS ms':>11} {'Reached':>8} {'Expanded':>8} {'Edges':>8} {'Checks':>11}")
+    print("Checks show valid path edges / agreement with instrumented BFS leg count.")
+    for query in report["real_data_queries"]:
+        label = f"{query['start_iata']} -> {query['destination_iata']}"
+        counts = query["instrumented_bfs"]
+        checks = (f"{query['path_edges_verified']}/"
+                  f"{query['instrumented_bfs_matches_production_leg_count']}")
+        print(f"{label:<14} {query['bfs_legs']!s:>8} {query['dfs_legs']!s:>8} "
+              f"{query['bfs_median_ms']:>11.6f} {query['dfs_median_ms']:>11.6f} "
+              f"{counts['reached_nodes']:>8} {counts['expanded_nodes']:>8} "
+              f"{counts['examined_edges']:>8} {checks:>11}")
+
+    print("\nFULL COMPUTED ROUTES (OpenFlights airport IDs; no vertices omitted)")
+    for query in report["real_data_queries"]:
+        print(f"{query['start_iata']} ({query['start_id']}) -> "
+              f"{query['destination_iata']} ({query['destination_id']}):")
+        _print_path("  BFS", query["bfs_path"])
+        _print_path("  DFS", query["dfs_path"])
+
+    print("\nSYNTHETIC SCALING (production BFS median milliseconds)")
+    print(f"{'Shape':<12} {'V':>6} {'E':>6} {'Query':<14} {'Legs':>6} "
+          f"{'BFS ms':>11} {'Reached':>8} {'Expanded':>8} {'Edges':>8} {'Checks':>11}")
+    for row in report["synthetic_scaling"]:
+        query = f"{row['start_id']} -> {row['destination_id']}"
+        checks = (f"{row['path_edges_verified']}/"
+                  f"{row['instrumented_bfs_matches_production_leg_count']}")
+        print(f"{row['shape']:<12} {row['vertices']:>6} {row['edges']:>6} "
+              f"{query:<14} {row['bfs_legs']:>6} {row['bfs_median_ms']:>11.6f} "
+              f"{row['reached_nodes']:>8} {row['expanded_nodes']:>8} "
+              f"{row['examined_edges']:>8} {checks:>11}")
+    print("The synthetic chains and binary trees are sparse: E = V - 1.")
+    print("\nINTERPRETATION")
+    print(fill(report["interpretation"], width=112))
+    print("DFS path lengths depend on neighbor order. Timings vary between runs and computers.")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=PROJECT_ROOT / "data")
-    parser.add_argument("--output", type=Path, default=PROJECT_ROOT / "reports" / "benchmark.json")
     parser.add_argument("--repetitions", type=int, default=7)
     args = parser.parse_args(argv)
     if args.repetitions < 1:
         parser.error("--repetitions must be at least 1")
     result = run_benchmark(args.data_dir, args.repetitions)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    print(f"Saved measured benchmark to {args.output.resolve()}")
-    print(f"Dataset: {result['dataset']['airports']} airports, {result['dataset']['directed_unique_routes']} unique directed routes")
-    tiny = result["tiny_counterexample"]
-    print(f"Counterexample: BFS {tiny['bfs_legs']} legs; first-found DFS {tiny['dfs_legs']} legs")
+    print_report(result)
     return 0
 
 

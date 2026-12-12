@@ -17,7 +17,7 @@ cd airport-connection-explorer
 
 **Run all commands below from the repository root: the directory containing `README.md`, `app.py`, `main.py`, and `requirements.txt`.**
 
-The cloned directory itself is the project root, regardless of its name or location. Keep `airport_explorer/`, `data/`, `scripts/`, `tests/`, and `reports/` directly inside it. Default data and report paths are resolved from the source files' locations within this root. Create `.venv/` inside this same directory; all commands below use that local environment.
+The cloned directory itself is the project root, regardless of its name or location. Keep `airport_explorer/`, `data/`, `scripts/`, and `tests/` directly inside it. Default data paths are resolved from the source files' locations within this root. Create `.venv/` inside this same directory; all commands below use that local environment.
 
 The `.venv` directory is excluded from Git. Each user needs to create an environment and install dependencies in their own checkout before the first run.
 
@@ -125,7 +125,7 @@ Windows:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\python.exe -m pytest -v
 .\.venv\Scripts\python.exe scripts/validate_data.py
 .\.venv\Scripts\python.exe scripts/benchmark.py --repetitions 7
 ```
@@ -134,22 +134,28 @@ macOS/Linux:
 
 ```bash
 ./.venv/bin/python -m pip install -r requirements.txt
-./.venv/bin/python -m pytest
+./.venv/bin/python -m pytest -v
 ./.venv/bin/python scripts/validate_data.py
 ./.venv/bin/python scripts/benchmark.py --repetitions 7
 ```
 
 Tests use local CSV fixtures and small graphs and also check the shipped real dataset. They do not download data. The small-graph checks compare 576 shortest-route queries across all 64 directed three-node graphs with an independent exhaustive oracle. UI tests use Streamlit AppTest to inspect actual controls and displayed results.
 
-The shipped validation record reports **156 passing tests**. The data-validation script checks raw-file hashes, CSV structure, and cleaning counts. The benchmark records timings, traversal work, and BFS/DFS route differences on real and synthetic graphs. Timings vary between computers.
+All verification results are printed directly in the terminal:
 
-`validate_data.py` updates `reports/data_profile.json`, and `benchmark.py` updates `reports/benchmark.json`. A normal `pytest` run does not update the existing XML report. To regenerate it, run:
+- `python -m pytest -v` displays each test's status and the final summary. The suite contains **156 test cases**; use the current run's summary to confirm that they pass.
+- `scripts/validate_data.py` displays source hashes, CSV checks, cleaning counts and skip reasons, graph statistics, top destination counts, and a checked sample of five-leg routes.
+- `scripts/benchmark.py` displays the tiny input graph and actual BFS/DFS paths, real-data comparisons, traversal counters, and scaling timings. It explains why BFS guarantees the fewest legs while first-found DFS does not. Timings vary between computers.
+
+These commands do not create or update JSON, XML, or log report files. The validation scripts read the source files and provenance in `data/`.
+
+For the video's falsification demonstration, show the corresponding code in `tests/test_network.py`, then run this existing test:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest --junitxml=reports/pytest-results.xml
+.\.venv\Scripts\python.exe -m pytest tests/test_network.py::test_all_three_airport_directed_graphs_match_exhaustive_oracle -v
 ```
 
-On macOS/Linux, use `./.venv/bin/python -m pytest --junitxml=reports/pytest-results.xml`. See [reports/VALIDATION.md](reports/VALIDATION.md) for the recorded verification methods and measurements.
+On macOS/Linux, replace the interpreter path with `./.venv/bin/python`. This selects one case from the same 156-case suite; it checks 576 queries across all 64 loop-free directed three-airport graphs.
 
 ## Update an existing checkout with git pull
 
@@ -195,8 +201,7 @@ airport-connection-explorer/
 │   └── cli.py              CLI arguments and interactive menu
 ├── data/                   Raw data and provenance
 ├── tests/                  Unit, integration, and UI interaction tests
-├── scripts/                Data validation and BFS/DFS measurements
-├── reports/                Shipped verification results
+├── scripts/                Terminal data validation and BFS/DFS measurements
 ├── .streamlit/             Shared web app configuration
 ├── .gitignore              Local environments, caches, and secrets
 ├── download_data.py        Download the pinned raw snapshot
